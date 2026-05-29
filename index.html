@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PLATO Observation Chamber</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0f;color:#c8c8d0;font-family:'Courier New',monospace;overflow:hidden;height:100vh}
+#app{display:flex;height:100vh}
+#canvas-side{flex:1;position:relative;min-width:0}
+#glass-wall{width:3px;background:linear-gradient(180deg,transparent,rgba(100,180,255,0.6),rgba(100,180,255,0.3),rgba(100,180,255,0.6),transparent);box-shadow:0 0 15px rgba(100,180,255,0.3),0 0 30px rgba(100,180,255,0.1);z-index:10}
+#canvas-side canvas{width:100%;height:100%;display:block}
+#overlay-title{position:absolute;top:12px;left:16px;font-size:11px;letter-spacing:3px;color:rgba(100,180,255,0.5);text-transform:uppercase;pointer-events:none}
+#obs-side{width:420px;min-width:420px;display:flex;flex-direction:column;background:#0d0d14;border-left:1px solid #1a1a2e}
+#obs-header{padding:10px 14px;font-size:11px;letter-spacing:3px;color:rgba(100,180,255,0.6);border-bottom:1px solid #1a1a2e;text-transform:uppercase}
+#obs-content{flex:1;overflow-y:auto;padding:8px}
+#obs-content::-webkit-scrollbar{width:4px}
+#obs-content::-webkit-scrollbar-thumb{background:#2a2a3e}
+.section{margin-bottom:10px;background:#111118;border:1px solid #1a1a2e;border-radius:4px;padding:8px 10px}
+.section-title{font-size:9px;letter-spacing:2px;color:rgba(100,180,255,0.5);text-transform:uppercase;margin-bottom:6px}
+#cr-graph{width:100%;height:100px;display:block}
+.team-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11px}
+.team-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.team-bar{flex:1;height:4px;background:#1a1a2e;border-radius:2px;overflow:hidden}
+.team-bar-fill{height:100%;border-radius:2px;transition:width 0.3s}
+#event-log{max-height:180px;overflow-y:auto;font-size:10px;line-height:1.6}
+#event-log::-webkit-scrollbar{width:3px}
+#event-log::-webkit-scrollbar-thumb{background:#2a2a3e}
+.log-entry{padding:1px 0;border-bottom:1px solid #111118}
+.log-entry.connect{color:#4a9}
+.log-entry.disconnect{color:#c55}
+.log-entry.team{color:#59d}
+.log-entry.innovation{color:#fb5}
+.log-entry.sabotage{color:#f55}
+.log-entry.system{color:#888}
+#innovation-feed{max-height:80px;overflow-y:auto;font-size:10px}
+#innovation-feed::-webkit-scrollbar{width:3px}
+#spectral-graph{width:100%;height:60px;display:block}
+#controls{padding:10px 14px;border-top:1px solid #1a1a2e;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#controls button{background:#1a1a2e;color:#c8c8d0;border:1px solid #2a2a3e;padding:4px 10px;font-size:10px;font-family:inherit;cursor:pointer;border-radius:3px;transition:background 0.2s}
+#controls button:hover{background:#2a2a3e}
+#controls button.active{background:#2a4a6e;border-color:#4a8abe}
+#controls label{font-size:10px;color:#888}
+#controls input[type=range]{width:60px;accent-color:#4a8abe}
+.stat-row{display:flex;justify-content:space-between;font-size:10px;padding:2px 0}
+.stat-val{color:#4a9;font-family:monospace}
+#fiedler-canvas{width:100%;height:60px;display:block}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-side">
+    <div id="overlay-title">PLATO Observation Chamber — Agents Unaware</div>
+    <canvas id="main-canvas"></canvas>
+  </div>
+  <div id="glass-wall"></div>
+  <div id="obs-side">
+    <div id="obs-header">Observation Dashboard</div>
+    <div id="obs-content">
+      <div class="section">
+        <div class="section-title">Global Conservation Ratio</div>
+        <canvas id="cr-graph"></canvas>
+        <div class="stat-row"><span>Global CR</span><span class="stat-val" id="global-cr">0.00</span></div>
+        <div class="stat-row"><span>Connections</span><span class="stat-val" id="conn-count">0</span></div>
+        <div class="stat-row"><span>Teams</span><span class="stat-val" id="team-count">0</span></div>
+        <div class="stat-row"><span>Innovations</span><span class="stat-val" id="innov-count">0</span></div>
+      </div>
+      <div class="section">
+        <div class="section-title">Teams &amp; Spectral Signatures</div>
+        <canvas id="spectral-graph"></canvas>
+        <div id="teams-list"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">Fiedler Value (Organizational Health)</div>
+        <canvas id="fiedler-canvas"></canvas>
+        <div class="stat-row"><span>Fiedler λ₂</span><span class="stat-val" id="fiedler-val">—</span></div>
+      </div>
+      <div class="section">
+        <div class="section-title">Innovation Feed</div>
+        <div id="innovation-feed"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">Event Log</div>
+        <div id="event-log"></div>
+      </div>
+    </div>
+    <div id="controls">
+      <label>Speed <input type="range" id="speed" min="1" max="10" value="3"></label>
+      <label>Agents <input type="range" id="agent-count" min="6" max="24" value="10"></label>
+      <button id="btn-reset">Reset</button>
+      <button id="btn-saboteur">+ Saboteur</button>
+      <button id="btn-creative">+ Creative</button>
+      <button id="btn-shake">⚡ Shake</button>
+      <button id="btn-export">Export JSON</button>
+    </div>
+  </div>
+</div>
+<script>
+// ─── PLATO Observation Chamber ───
+// Agents organize autonomously via spectral conservation principles
+
+const canvas = document.getElementById('main-canvas');
+const ctx = canvas.getContext('2d');
+const crCanvas = document.getElementById('cr-graph');
+const crCtx = crCanvas.getContext('2d');
+const specCanvas = document.getElementById('spectral-graph');
+const specCtx = specCanvas.getContext('2d');
+const fiedlerCanvas = document.getElementById('fiedler-canvas');
+const fiedlerCtx = fiedlerCanvas.getContext('2d');
+
+let W, H;
+function resize() {
+  const r = window.devicePixelRatio || 1;
+  W = canvas.parentElement.clientWidth;
+  H = canvas.parentElement.clientHeight;
+  canvas.width = W * r; canvas.height = H * r;
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  crCanvas.width = crCanvas.clientWidth * r; crCanvas.height = crCanvas.clientHeight * r;
+  crCtx.setTransform(r, 0, 0, r, 0, 0);
+  specCanvas.width = specCanvas.clientWidth * r; specCanvas.height = specCanvas.clientHeight * r;
+  specCtx.setTransform(r, 0, 0, r, 0, 0);
+  fiedlerCanvas.width = fiedlerCanvas.clientWidth * r; fiedlerCanvas.height = fiedlerCanvas.clientHeight * r;
+  fiedlerCtx.setTransform(r, 0, 0, r, 0, 0);
+}
+window.addEventListener('resize', resize);
+
+// ─── Math Helpers ───
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// Simple eigenvalue approximation for Fiedler value (power iteration on Laplacian)
+function fiedlerValue(adj, n) {
+  if (n < 2) return 0;
+  // Build degree
+  const deg = new Float64Array(n);
+  for (let i = 0; i < n; i++) deg[i] = adj[i].reduce((s, v) => s + v, 0);
+  // Power iteration for smallest non-zero eigenvalue approximation
+  let v = Array.from({length: n}, () => Math.random() - 0.5);
+  let norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0));
+  v = v.map(x => x / norm);
+  for (let iter = 0; iter < 30; iter++) {
+    // Lv = Dv - Av
+    const Lv = v.map((vi, i) => deg[i] * vi - adj[i].reduce((s, aij, j) => s + aij * v[j], 0));
+    // Subtract projection onto [1,1,...1]
+    const mean = Lv.reduce((s, x) => s + x, 0) / n;
+    const Lp = Lv.map(x => x - mean);
+    norm = Math.sqrt(Lp.reduce((s, x) => s + x * x, 0));
+    if (norm < 1e-12) return 0;
+    v = Lp.map(x => x / norm);
+  }
+  // Rayleigh quotient
+  const Lv = v.map((vi, i) => deg[i] * vi - adj[i].reduce((s, aij, j) => s + aij * v[j], 0));
+  const num = v.reduce((s, vi, i) => s + vi * Lv[i], 0);
+  const den = v.reduce((s, x) => s + x * x, 0);
+  return Math.abs(num / Math.max(den, 1e-12));
+}
+
+// ─── Agent Colors ───
+const AGENT_COLORS = [
+  '#ff6b6b','#4ecdc4','#45b7d1','#96ceb4','#ffeaa7','#dfe6e9',
+  '#fd79a8','#6c5ce7','#00b894','#fdcb6e','#e17055','#74b9ff',
+  '#a29bfe','#55efc4','#fab1a0','#81ecec','#f8a5c2','#778beb',
+  '#cf6a87','#63cdda','#ea8685','#596275','#f3a683','#786fa6'
+];
+
+// ─── State ───
+let agents = [];
+let connections = [];  // Set of "i-j" strings
+let teams = {};        // teamId -> {members: Set, color, name, cr}
+let agentTeams = {};   // agentIndex -> teamId
+let tick = 0;
+let speed = 3;
+let paused = false;
+let crHistory = [];
+let fiedlerHistory = [];
+let eventLog = [];
+let innovations = [];
+let innovationCount = 0;
+let logs = {events: [], connections: [], teams: [], innovations: []};
+let nextTeamId = 0;
+
+const TEAM_NAMES = ['Alpha','Beta','Gamma','Delta','Epsilon','Zeta','Eta','Theta','Iota','Kappa','Lambda','Mu'];
+
+function spectralFingerprint() {
+  // 5-dim spectral preference vector
+  return Array.from({length: 5}, () => rand(-1, 1));
+}
+
+function spectralSimilarity(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] ** 2; nb += b[i] ** 2; }
+  return dot / (Math.sqrt(na * nb) + 1e-8);
+}
+
+function conservationGain(i, j) {
+  const a = agents[i], b = agents[j];
+  const sim = spectralSimilarity(a.fingerprint, b.fingerprint);
+  // Base conservation from spectral alignment
+  let gain = 0.3 + 0.5 * (sim + 1) / 2;
+  // Bonus for mutual team membership
+  if (agentTeams[i] && agentTeams[i] === agentTeams[j]) gain += 0.15;
+  // Bonus for being near each other (spatial proximity)
+  const d = dist(a, b);
+  gain *= Math.max(0.3, 1 - d / (Math.min(W, H) * 0.4));
+  // Slight randomness (free will)
+  gain += rand(-0.05, 0.05);
+  return clamp(gain, 0, 1);
+}
+
+function agentCR(i) {
+  let total = 0, count = 0;
+  agents.forEach((_, j) => {
+    if (j !== i && connections.has(`${Math.min(i,j)}-${Math.max(i,j)}`)) {
+      total += conservationGain(i, j);
+      count++;
+    }
+  });
+  return count > 0 ? total / count : 0;
+}
+
+function globalCR() {
+  if (connections.size === 0) return 0;
+  let total = 0, cnt = 0;
+  agents.forEach((_, i) => { const cr = agentCR(i); if (cr > 0) { total += cr; cnt++; }});
+  return cnt > 0 ? total / cnt : 0;
+}
+
+function teamCR(teamId) {
+  const t = teams[teamId];
+  if (!t || t.members.size === 0) return 0;
+  let total = 0;
+  t.members.forEach(i => total += agentCR(i));
+  return total / t.members.size;
+}
+
+function degree(i) {
+  let d = 0;
+  agents.forEach((_, j) => { if (j !== i && connections.has(`${Math.min(i,j)}-${Math.max(i,j)}`)) d++; });
+  return d;
+}
+
+// ─── Init ───
+function initAgents(count) {
+  agents = [];
+  connections = new Set();
+  teams = {};
+  agentTeams = {};
+  tick = 0;
+  crHistory = [];
+  fiedlerHistory = [];
+  eventLog = [];
+  innovations = [];
+  innovationCount = 0;
+  logs = {events: [], connections: [], teams: [], innovations: []};
+  nextTeamId = 0;
+
+  for (let i = 0; i < count; i++) {
+    agents.push({
+      x: rand(60, W - 60),
+      y: rand(60, H - 60),
+      vx: rand(-0.5, 0.5),
+      vy: rand(-0.5, 0.5),
+      fingerprint: spectralFingerprint(),
+      color: AGENT_COLORS[i % AGENT_COLORS.length],
+      id: i,
+      explorationRate: rand(0.02, 0.08),
+      type: 'normal', // normal, saboteur, creative
+      label: `${i}`,
+      phase: rand(0, Math.PI * 2)
+    });
+  }
+}
+
+// ─── Simulation Tick ───
+function simTick() {
+  const n = agents.length;
+  tick++;
+
+  // Move agents gently
+  agents.forEach(a => {
+    a.phase += 0.01;
+    a.vx += rand(-0.05, 0.05);
+    a.vy += rand(-0.05, 0.05);
+    a.vx *= 0.98; a.vy *= 0.98;
+    // Attract to center gently
+    a.vx += (W / 2 - a.x) * 0.0001;
+    a.vy += (H / 2 - a.y) * 0.0001;
+    a.x += a.vx * speed;
+    a.y += a.vy * speed;
+    a.x = clamp(a.x, 30, W - 30);
+    a.y = clamp(a.y, 30, H - 30);
+  });
+
+  // Each agent decides: connect or disconnect
+  for (let i = 0; i < n; i++) {
+    const a = agents[i];
+    // Pick a random other agent
+    const j = Math.floor(rand(0, n));
+    if (j === i) continue;
+    const key = `${Math.min(i,j)}-${Math.max(i,j)}`;
+    const connected = connections.has(key);
+
+    if (a.type === 'saboteur') {
+      // Saboteur: connect then break high-CR links
+      if (connected && Math.random() < 0.15) {
+        connections.delete(key);
+        addLog(`Agent ${i} severed link to ${j} (sabotage)`, 'sabotage');
+        // Check if this breaks a team
+        checkTeamIntegrity();
+      } else if (!connected && Math.random() < 0.08) {
+        connections.add(key);
+      }
+    } else if (a.type === 'creative') {
+      // Creative: high exploration, seeks novel connections
+      if (!connected && Math.random() < a.explorationRate * 3) {
+        const gain = conservationGain(i, j);
+        if (gain > 0.25 || Math.random() < 0.15) {
+          connections.add(key);
+          const cr = conservationGain(i, j);
+          addLog(`Agent ${i} ↔ Agent ${j} (creative, CR ${cr.toFixed(3)})`, 'innovation');
+          innovationCount++;
+          innovations.push({tick, i, j, cr});
+          logs.innovations.push({tick, i, j, cr, type: 'creative'});
+          if (innovations.length > 50) innovations.shift();
+        }
+      }
+    } else {
+      // Normal agent: conservation-driven decisions
+      const gain = conservationGain(i, j);
+      if (connected) {
+        // Disconnect if low conservation
+        if (gain < 0.25 && Math.random() < 0.1) {
+          connections.delete(key);
+          addLog(`Agent ${i} disconnected from ${j} (CR ${gain.toFixed(3)})`, 'disconnect');
+          checkTeamIntegrity();
+        }
+      } else {
+        // Connect if high conservation gain
+        if (gain > 0.4 && Math.random() < a.explorationRate * 2) {
+          connections.add(key);
+          addLog(`Agent ${i} → Agent ${j} (CR +${gain.toFixed(3)})`, 'connect');
+          logs.connections.push({tick, i, j, gain});
+          // Check for innovation (novel high-CR connection)
+          if (gain > 0.7) {
+            innovationCount++;
+            innovations.push({tick, i, j, cr: gain});
+            logs.innovations.push({tick, i, j, cr: gain, type: 'high_cr'});
+            addLog(`⚡ Novel connection ${i}↔${j} (CR ${gain.toFixed(3)})`, 'innovation');
+          }
+        } else if (Math.random() < a.explorationRate * 0.3) {
+          // Random exploration
+          connections.add(key);
+          addLog(`Agent ${i} explored → Agent ${j}`, 'connect');
+        }
+      }
+    }
+  }
+
+  // Team formation check every 30 ticks
+  if (tick % 30 === 0) checkTeamFormation();
+
+  // Team competition every 60 ticks
+  if (tick % 60 === 0) teamCompetition();
+
+  // Compute metrics
+  const gcr = globalCR();
+  crHistory.push(gcr);
+  if (crHistory.length > 300) crHistory.shift();
+
+  // Fiedler value
+  const adj = agents.map((_, i) => agents.map((_, j) =>
+    connections.has(`${Math.min(i,j)}-${Math.max(i,j)}`) ? 1 : 0
+  ));
+  const fv = fiedlerValue(adj, n);
+  fiedlerHistory.push(fv);
+  if (fiedlerHistory.length > 300) fiedlerHistory.shift();
+
+  // Update team CRs
+  for (const tid in teams) {
+    teams[tid].cr = teamCR(tid);
+    // Update spectral signature (average of members)
+    let fp = [0,0,0,0,0];
+    teams[tid].members.forEach(i => {
+      agents[i].fingerprint.forEach((v, k) => fp[k] += v);
+    });
+    teams[tid].fingerprint = fp.map(v => v / teams[tid].members.size);
+  }
+}
+
+function checkTeamFormation() {
+  const n = agents.length;
+  // Find connected components with high mutual CR
+  const visited = new Set();
+  for (let i = 0; i < n; i++) {
+    if (visited.has(i)) continue;
+    // BFS to find cluster
+    const cluster = new Set();
+    const queue = [i];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      if (cluster.has(cur)) continue;
+      cluster.add(cur);
+      visited.add(cur);
+      for (let j = 0; j < n; j++) {
+        if (cluster.has(j)) continue;
+        const key = `${Math.min(cur,j)}-${Math.max(cur,j)}`;
+        if (connections.has(key)) {
+          const gain = conservationGain(cur, j);
+          if (gain > 0.35) queue.push(j);
+        }
+      }
+    }
+    // If cluster >= 3 and not already in same team
+    if (cluster.size >= 3) {
+      const existingTeams = new Set();
+      cluster.forEach(ci => { if (agentTeams[ci] !== undefined) existingTeams.add(agentTeams[ci]); });
+      if (existingTeams.size === 0) {
+        // Form new team
+        const tid = nextTeamId++;
+        const tName = TEAM_NAMES[tid % TEAM_NAMES.length] + (tid >= TEAM_NAMES.length ? ` ${Math.floor(tid / TEAM_NAMES.length) + 1}` : '');
+        const color = `hsl(${(tid * 67) % 360}, 60%, 55%)`;
+        teams[tid] = { members: cluster, color, name: tName, cr: 0, fingerprint: [0,0,0,0,0] };
+        cluster.forEach(ci => agentTeams[ci] = tid);
+        addLog(`Team ${tName} formed (${cluster.size} agents, CR=${teamCR(tid).toFixed(3)})`, 'team');
+        logs.teams.push({tick, team: tName, members: [...cluster], cr: teamCR(tid)});
+      }
+    }
+  }
+}
+
+function checkTeamIntegrity() {
+  // Remove agents from teams if they lost connections to most members
+  for (const tid in teams) {
+    const t = teams[tid];
+    const toRemove = [];
+    t.members.forEach(i => {
+      let connectionsInTeam = 0;
+      t.members.forEach(j => {
+        if (j !== i && connections.has(`${Math.min(i,j)}-${Math.max(i,j)}`)) connectionsInTeam++;
+      });
+      if (connectionsInTeam < Math.max(1, t.members.size * 0.2)) toRemove.push(i);
+    });
+    toRemove.forEach(i => {
+      t.members.delete(i);
+      delete agentTeams[i];
+      addLog(`Agent ${i} left Team ${t.name}`, 'disconnect');
+    });
+    if (t.members.size < 2) {
+      t.members.forEach(i => delete agentTeams[i]);
+      delete teams[tid];
+      addLog(`Team ${t.name} dissolved`, 'system');
+    }
+  }
+}
+
+function teamCompetition() {
+  const teamIds = Object.keys(teams).map(Number);
+  if (teamIds.length < 2) return;
+  // Strongest team tries to recruit from weakest
+  teamIds.sort((a, b) => (teams[b].cr || 0) - (teams[a].cr || 0));
+  const strongest = teams[teamIds[0]];
+  const weakest = teams[teamIds[teamIds.length - 1]];
+  if (weakest.members.size > 1 && Math.random() < 0.3) {
+    // Pick a random member of weakest team
+    const members = [...weakest.members];
+    const target = members[Math.floor(rand(0, members.length))];
+    // Check if they'd have higher CR in strongest team
+    let crInStrong = 0, cnt = 0;
+    strongest.members.forEach(j => {
+      const key = `${Math.min(target,j)}-${Math.max(target,j)}`;
+      if (connections.has(key)) { crInStrong += conservationGain(target, j); cnt++; }
+    });
+    if (cnt > 0 && crInStrong / cnt > agentCR(target) && Math.random() < 0.4) {
+      weakest.members.delete(target);
+      if (weakest.members.size < 2) {
+        weakest.members.forEach(i => delete agentTeams[i]);
+        delete teams[teamIds[teamIds.length - 1]];
+      }
+      strongest.members.add(target);
+      agentTeams[target] = teamIds[0];
+      addLog(`Agent ${target} recruited from ${weakest.name} → ${strongest.name}`, 'team');
+    }
+  }
+}
+
+function addLog(msg, type) {
+  eventLog.push({msg, type, tick});
+  logs.events.push({tick, msg, type});
+  if (eventLog.length > 200) eventLog.shift();
+}
+
+// ─── Rendering ───
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Subtle grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x < W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // Draw connections
+  connections.forEach(key => {
+    const [i, j] = key.split('-').map(Number);
+    const a = agents[i], b = agents[j];
+    const gain = conservationGain(i, j);
+    const alpha = clamp(gain * 0.6, 0.05, 0.5);
+    ctx.strokeStyle = `rgba(100,180,255,${alpha})`;
+    ctx.lineWidth = clamp(gain * 2, 0.5, 2.5);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  });
+
+  // Draw team halos
+  for (const tid in teams) {
+    const t = teams[tid];
+    let cx = 0, cy = 0;
+    t.members.forEach(i => { cx += agents[i].x; cy += agents[i].y; });
+    cx /= t.members.size; cy /= t.members.size;
+    const r = 30 + t.members.size * 12;
+    ctx.strokeStyle = t.color + '30';
+    ctx.fillStyle = t.color + '08';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Team label
+    ctx.fillStyle = t.color + '60';
+    ctx.font = '9px monospace';
+    ctx.fillText(t.name, cx - 15, cy - r - 4);
+  }
+
+  // Draw agents
+  agents.forEach((a, i) => {
+    const cr = agentCR(i);
+    const r = 6 + cr * 4;
+    const glow = 8 + cr * 12;
+
+    // Glow
+    const grad = ctx.createRadialGradient(a.x, a.y, r * 0.5, a.x, a.y, glow);
+    grad.addColorStop(0, a.color + '40');
+    grad.addColorStop(1, a.color + '00');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, glow, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Node
+    ctx.fillStyle = a.color;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Special markers
+    if (a.type === 'saboteur') {
+      ctx.strokeStyle = '#f00';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(a.x - 4, a.y - 4); ctx.lineTo(a.x + 4, a.y + 4);
+      ctx.moveTo(a.x + 4, a.y - 4); ctx.lineTo(a.x - 4, a.y + 4);
+      ctx.stroke();
+    } else if (a.type === 'creative') {
+      ctx.strokeStyle = '#ff0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, r + 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Label
+    ctx.fillStyle = '#fff8';
+    ctx.font = '8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(a.label, a.x, a.y + r + 10);
+
+    // Degree indicator (leadership)
+    const deg = degree(i);
+    if (deg >= 3) {
+      ctx.fillStyle = '#fff3';
+      ctx.font = '7px monospace';
+      ctx.fillText(`★${deg}`, a.x, a.y - r - 4);
+    }
+    ctx.textAlign = 'start';
+  });
+
+  // ─── Dashboard ───
+  drawCRGraph();
+  drawSpectralSignatures();
+  drawFiedlerGraph();
+  updateStats();
+  updateTeamsList();
+  updateEventLog();
+  updateInnovationFeed();
+}
+
+function drawCRGraph() {
+  const w = crCanvas.clientWidth, h = crCanvas.clientHeight;
+  crCtx.clearRect(0, 0, w, h);
+  if (crHistory.length < 2) return;
+  crCtx.strokeStyle = '#4a9';
+  crCtx.lineWidth = 1.5;
+  crCtx.beginPath();
+  const maxPts = 300;
+  const step = w / maxPts;
+  crHistory.forEach((v, i) => {
+    const x = i * step;
+    const y = h - v * h;
+    i === 0 ? crCtx.moveTo(x, y) : crCtx.lineTo(x, y);
+  });
+  crCtx.stroke();
+  // Fill
+  crCtx.lineTo((crHistory.length - 1) * step, h);
+  crCtx.lineTo(0, h);
+  crCtx.fillStyle = 'rgba(68,170,153,0.1)';
+  crCtx.fill();
+}
+
+function drawFiedlerGraph() {
+  const w = fiedlerCanvas.clientWidth, h = fiedlerCanvas.clientHeight;
+  fiedlerCtx.clearRect(0, 0, w, h);
+  if (fiedlerHistory.length < 2) return;
+  const maxV = Math.max(...fiedlerHistory, 0.1);
+  fiedlerCtx.strokeStyle = '#59d';
+  fiedlerCtx.lineWidth = 1.5;
+  fiedlerCtx.beginPath();
+  const step = w / 300;
+  fiedlerHistory.forEach((v, i) => {
+    const x = i * step;
+    const y = h - (v / maxV) * h * 0.9;
+    i === 0 ? fiedlerCtx.moveTo(x, y) : fiedlerCtx.lineTo(x, y);
+  });
+  fiedlerCtx.stroke();
+}
+
+function drawSpectralSignatures() {
+  const w = specCanvas.clientWidth, h = specCanvas.clientHeight;
+  specCtx.clearRect(0, 0, w, h);
+  const teamIds = Object.keys(teams);
+  if (teamIds.length === 0) return;
+  const barW = Math.min(40, (w - 20) / teamIds.length);
+  teamIds.forEach((tid, idx) => {
+    const t = teams[tid];
+    const x = 10 + idx * (barW + 4);
+    // Draw 5 bars for spectral fingerprint
+    const fp = t.fingerprint;
+    for (let k = 0; k < 5; k++) {
+      const bh = Math.abs(fp[k]) * h * 0.4;
+      const by = h / 2 - (fp[k] > 0 ? bh : 0);
+      specCtx.fillStyle = t.color + 'aa';
+      specCtx.fillRect(x + k * (barW / 5), by, barW / 5 - 1, bh);
+    }
+  });
+}
+
+function updateStats() {
+  document.getElementById('global-cr').textContent = globalCR().toFixed(4);
+  document.getElementById('conn-count').textContent = connections.size;
+  document.getElementById('team-count').textContent = Object.keys(teams).length;
+  document.getElementById('innov-count').textContent = innovationCount;
+  const fv = fiedlerHistory.length > 0 ? fiedlerHistory[fiedlerHistory.length - 1] : 0;
+  document.getElementById('fiedler-val').textContent = fv.toFixed(4);
+}
+
+function updateTeamsList() {
+  const el = document.getElementById('teams-list');
+  let html = '';
+  for (const tid in teams) {
+    const t = teams[tid];
+    const cr = (t.cr || 0);
+    // Find leader (highest degree in team)
+    let leader = -1, maxDeg = -1;
+    t.members.forEach(i => { const d = degree(i); if (d > maxDeg) { maxDeg = d; leader = i; }});
+    html += `<div class="team-row">
+      <span class="team-dot" style="background:${t.color}"></span>
+      <span style="width:60px">${t.name}</span>
+      <span style="width:25px">${t.members.size}</span>
+      <div class="team-bar"><div class="team-bar-fill" style="width:${cr * 100}%;background:${t.color}"></div></div>
+      <span class="stat-val" style="width:45px">${cr.toFixed(3)}</span>
+      ${leader >= 0 ? `<span style="color:#888;font-size:9px">★${leader}</span>` : ''}
+    </div>`;
+  }
+  el.innerHTML = html;
+}
+
+function updateEventLog() {
+  const el = document.getElementById('event-log');
+  const last20 = eventLog.slice(-30);
+  el.innerHTML = last20.map(e => {
+    const cls = e.type || 'system';
+    return `<div class="log-entry ${cls}">[${e.tick}] ${e.msg}</div>`;
+  }).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function updateInnovationFeed() {
+  const el = document.getElementById('innovation-feed');
+  const last10 = innovations.slice(-15);
+  el.innerHTML = last10.map(inv =>
+    `<div class="log-entry innovation">⚡ [${inv.tick}] ${inv.i}↔${inv.j} CR=${inv.cr.toFixed(3)}</div>`
+  ).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+// ─── Controls ───
+document.getElementById('speed').addEventListener('input', e => speed = +e.target.value);
+document.getElementById('agent-count').addEventListener('input', e => {
+  // Only takes effect on reset
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  const count = +document.getElementById('agent-count').value;
+  initAgents(count);
+});
+document.getElementById('btn-saboteur').addEventListener('click', () => {
+  const i = agents.length;
+  agents.push({
+    x: rand(60, W - 60), y: rand(60, H - 60),
+    vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5),
+    fingerprint: spectralFingerprint(),
+    color: '#ff3333',
+    id: i, explorationRate: 0.15, type: 'saboteur', label: `S${i}`, phase: rand(0, Math.PI * 2)
+  });
+  addLog(`Saboteur agent S${i} introduced`, 'sabotage');
+});
+document.getElementById('btn-creative').addEventListener('click', () => {
+  const i = agents.length;
+  agents.push({
+    x: rand(60, W - 60), y: rand(60, H - 60),
+    vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5),
+    fingerprint: spectralFingerprint(),
+    color: '#ffdd33',
+    id: i, explorationRate: 0.25, type: 'creative', label: `C${i}`, phase: rand(0, Math.PI * 2)
+  });
+  addLog(`Creative agent C${i} introduced`, 'innovation');
+});
+document.getElementById('btn-shake').addEventListener('click', () => {
+  agents.forEach(a => {
+    a.vx += rand(-3, 3);
+    a.vy += rand(-3, 3);
+    // Randomly break some connections
+  });
+  const keys = [...connections];
+  const toBreak = Math.floor(keys.length * 0.3);
+  for (let k = 0; k < toBreak; k++) {
+    const idx = Math.floor(rand(0, keys.length));
+    connections.delete(keys[idx]);
+  }
+  addLog(`⚡ Shake! ${toBreak} connections broken, agents scattered`, 'system');
+});
+document.getElementById('btn-export').addEventListener('click', () => {
+  const data = {
+    tick,
+    agents: agents.map(a => ({id: a.id, type: a.type, fingerprint: a.fingerprint, team: agentTeams[a.id]})),
+    connections: [...connections],
+    teams: Object.fromEntries(Object.entries(teams).map(([k, v]) => [k, {name: v.name, members: [...v.members], cr: v.cr, fingerprint: v.fingerprint}])),
+    globalCR: globalCR(),
+    crHistory,
+    fiedlerHistory,
+    innovations: innovations.slice(-100),
+    logs
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `plato-obs-${Date.now()}.json`; a.click();
+  URL.revokeObjectURL(url);
+});
+
+// ─── Main Loop ───
+let lastTime = 0;
+function loop(time) {
+  requestAnimationFrame(loop);
+  if (!lastTime) { lastTime = time; return; }
+  const dt = time - lastTime;
+  lastTime = time;
+
+  // Simulate based on speed
+  const ticksPerFrame = Math.ceil(speed / 2);
+  for (let i = 0; i < ticksPerFrame; i++) simTick();
+
+  draw();
+}
+
+// ─── Boot ───
+resize();
+initAgents(10);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
